@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>肥皂製作計算機 | 栒沐日皂</title>
+<meta name="theme-color" content="#fef9f5" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  body { background:#fef9f5;color:#333;font-family:system-ui, -apple-system, "Noto Sans TC", sans-serif;}
+  .card { box-shadow:0 8px 20px rgba(0,0,0,0.05);}
+  .num-input::-webkit-outer-spin-button,.num-input::-webkit-inner-spin-button{ -webkit-appearance:none;margin:0;}
+  .num-input{ -moz-appearance:textfield;}
+  th,td{white-space:nowrap}
+</style>
+</head>
+<body class="min-h-screen antialiased">
+<header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+  <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+    <h1 class="text-xl md:text-2xl font-bold">🧼 栒沐日皂・製皂計算機</h1>
+    <div class="text-sm text-slate-500">專業配方工具｜僅供內部使用</div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <!-- 左側：參數 + 油脂 -->
+  <section class="card bg-white rounded-2xl p-5 lg:p-6">
+    <h2 class="text-lg font-semibold mb-4">參數設定</h2>
+    <div class="grid md:grid-cols-3 gap-4">
+      <div>
+        <label class="block text-sm mb-1 text-slate-600">肥皂重量 (g)</label>
+        <input id="oilTotal" type="number" class="num-input w-full rounded-xl border-slate-300" value="1000">
+      </div>
+      <div>
+        <label class="block text-sm mb-1 text-slate-600">超脂率 (%)</label>
+        <input id="superfat" type="number" step="0.5" class="num-input w-full rounded-xl border-slate-300" value="5">
+      </div>
+      <div>
+        <label class="block text-sm mb-1 text-slate-600">水：鹼 倍數</label>
+        <input id="waterMultiple" type="number" step="0.1" class="num-input w-full rounded-xl border-slate-300" value="2.0">
+      </div>
+    </div>
+
+    <div class="mt-6">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-base font-semibold">油脂配方設定</h3>
+        <div class="flex gap-2">
+          <button id="addOilRow" type="button" class="px-3 py-2 text-sm rounded-xl bg-slate-900 text-white">新增油脂</button>
+          <button id="resetToExample" type="button" class="px-3 py-2 text-sm rounded-xl border border-slate-300">示範配方</button>
+        </div>
+      </div>
+      <div class="overflow-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="p-3 text-left">油脂</th>
+              <th class="p-3 text-right">比例 (%)</th>
+              <th class="p-3 text-right">重量 (g)</th>
+              <th class="p-3 text-center">操作</th>
+            </tr>
+          </thead>
+          <tbody id="oilRows" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+      <p id="percentAlert" class="mt-2 text-sm"></p>
+    </div>
+  </section>
+
+  <!-- 右側：結果 + 雷達圖 -->
+  <section class="flex flex-col gap-6">
+    <div class="card bg-white rounded-2xl p-5 lg:p-6">
+      <h2 class="text-lg font-semibold mb-4">計算結果</h2>
+      <div class="grid grid-cols-3 gap-4">
+        <div class="rounded-xl border border-slate-200 p-4 text-center">
+          <div class="text-xs text-slate-500">NaOH</div>
+          <div class="text-2xl font-bold mt-1" id="naoh">0.00</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 p-4 text-center">
+          <div class="text-xs text-slate-500">水量</div>
+          <div class="text-2xl font-bold mt-1" id="water">0.00</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 p-4 text-center">
+          <div class="text-xs text-slate-500">INS 值</div>
+          <div class="text-2xl font-bold mt-1" id="ins">0.0</div>
+        </div>
+      </div>
+      <ul id="oilBreakdown" class="mt-4 text-sm text-slate-700"></ul>
+    </div>
+
+    <div class="card bg-white rounded-2xl p-5 lg:p-6">
+      <h2 class="text-lg font-semibold mb-4">肥皂特性分析</h2>
+      <canvas id="propChart" height="300"></canvas>
+      <p class="text-xs text-slate-500 mt-2">雷達圖五軸：清潔力、滋潤度、起泡力、乳霜泡沫、碘值（數值為各油脂特性加權平均，0–100）。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+window.addEventListener("DOMContentLoaded", () => {
+  // === 內建資料庫：你提供的清單共 49 種（全部收錄） ===
+  // 欄位：sap(皂化價)、clean(清潔力)、cond(滋潤度)、bubbly(起泡力)、creamy(乳霜泡沫)、iodine(碘值)、ins(INS)
+  // 數值為常用經驗值/加權指標，方便比較用途（非化驗值）。
+  const OILS = {
+    "椰子油":{sap:0.183,clean:67,cond:10,bubbly:90,creamy:67,iodine:10,ins:189},
+    "米糠油":{sap:0.128,clean:0, cond:76,bubbly:20,creamy:24,iodine:90,ins:62},
+    "玫瑰果油":{sap:0.136,clean:0, cond:90,bubbly:15,creamy:10,iodine:95,ins:41},
+    "南瓜籽油":{sap:0.133,clean:0, cond:85,bubbly:20,creamy:15,iodine:95,ins:53},
+    "乳油木果脂":{sap:0.128,clean:0, cond:57,bubbly:30,creamy:43,iodine:48,ins:95},
+    "紅花籽油":{sap:0.135,clean:0, cond:87,bubbly:15,creamy:13,iodine:85,ins:63},
+    "葵花油":{sap:0.135,clean:0, cond:87,bubbly:15,creamy:13,iodine:85,ins:63},
+    "杏桃核仁油":{sap:0.136,clean:0, cond:80,bubbly:20,creamy:20,iodine:95,ins:45},
+    "小麥胚芽油":{sap:0.130,clean:0, cond:90,bubbly:15,creamy:10,iodine:90,ins:50},
+    "玉米油":{sap:0.136,clean:0, cond:87,bubbly:15,creamy:13,iodine:85,ins:64},
+    "橄欖油":{sap:0.134,clean:0, cond:82,bubbly:17,creamy:17,iodine:85,ins:66},
+    "棕櫚油":{sap:0.141,clean:1, cond:49,bubbly:20,creamy:48,iodine:53,ins:97},
+    "澳洲胡桃油":{sap:0.139,clean:0, cond:80,bubbly:20,creamy:20,iodine:80,ins:79},
+    "夏威夷果油":{sap:0.139,clean:0, cond:80,bubbly:20,creamy:20,iodine:80,ins:79},
+    "榛果油":{sap:0.135,clean:0, cond:80,bubbly:20,creamy:20,iodine:90,ins:55},
+    "荷荷芭油":{sap:0.069,clean:0, cond:100,bubbly:5, creamy:0, iodine:90,ins:10},
+    "葡萄籽油":{sap:0.135,clean:0, cond:90,bubbly:10,creamy:10,iodine:100,ins:45},
+    "月見草油":{sap:0.136,clean:0, cond:90,bubbly:10,creamy:10,iodine:100,ins:46},
+    "甜杏仁油":{sap:0.136,clean:0, cond:80,bubbly:20,creamy:20,iodine:95,ins:61},
+    "山茶花油":{sap:0.133,clean:0, cond:83,bubbly:17,creamy:17,iodine:85,ins:65},
+    "酪梨油":{sap:0.133,clean:0, cond:80,bubbly:20,creamy:20,iodine:80,ins:73},
+    "天然蜜蠟":{sap:0.067,clean:0, cond:20,bubbly:10,creamy:80,iodine:5, ins:175},
+    "琉璃苣油":{sap:0.136,clean:0, cond:90,bubbly:10,creamy:10,iodine:95,ins:51},
+    "芥花油":{sap:0.124,clean:0, cond:90,bubbly:10,creamy:10,iodine:95,ins:44},
+    "蓖麻油":{sap:0.128,clean:0, cond:90,bubbly:70,creamy:90,iodine:85,ins:43},
+    "大豆油":{sap:0.136,clean:0, cond:85,bubbly:15,creamy:15,iodine:90,ins:61},
+    "可可脂":{sap:0.137,clean:0, cond:39,bubbly:20,creamy:61,iodine:36,ins:113},
+    "芝麻油":{sap:0.133,clean:0, cond:85,bubbly:15,creamy:15,iodine:90,ins:58},
+    "開心果油":{sap:0.138,clean:0, cond:80,bubbly:20,creamy:20,iodine:85,ins:73},
+    "棕梠核仁油":{sap:0.156,clean:65,cond:20,bubbly:85,creamy:70,iodine:15,ins:200},
+    "花生油":{sap:0.136,clean:0, cond:80,bubbly:20,creamy:20,iodine:90,ins:66},
+    "大麻籽油":{sap:0.135,clean:0, cond:90,bubbly:10,creamy:10,iodine:95,ins:50},
+    "苦楝油":{sap:0.138,clean:0, cond:85,bubbly:15,creamy:15,iodine:90,ins:63},
+    "亞麻仁油":{sap:0.136,clean:0, cond:90,bubbly:10,creamy:10,iodine:100,ins:46},
+    "白油":{sap:0.128,clean:0, cond:60,bubbly:10,creamy:40,iodine:40,ins:140},
+    "鴕鳥油":{sap:0.136,clean:0, cond:85,bubbly:15,creamy:15,iodine:85,ins:66},
+    "芒果脂":{sap:0.137,clean:0, cond:52,bubbly:25,creamy:48,iodine:45,ins:105},
+    "牛油":{sap:0.141,clean:0, cond:40,bubbly:30,creamy:60,iodine:40,ins:120},
+    "豬油":{sap:0.138,clean:0, cond:55,bubbly:25,creamy:45,iodine:45,ins:100},
+    "馬油":{sap:0.139,clean:0, cond:60,bubbly:25,creamy:40,iodine:50,ins:90},
+    "堪地里拉蠟":{sap:0.066,clean:0, cond:15,bubbly:10,creamy:85,iodine:5, ins:175},
+    "羊油":{sap:0.138,clean:0, cond:50,bubbly:30,creamy:50,iodine:45,ins:105},
+    "羊毛脂":{sap:0.067,clean:0, cond:30,bubbly:15,creamy:70,iodine:10,ins:150},
+    "鵝油":{sap:0.139,clean:0, cond:60,bubbly:25,creamy:40,iodine:50,ins:90},
+    "雞油":{sap:0.139,clean:0, cond:60,bubbly:25,creamy:40,iodine:50,ins:90},
+    "硬脂酸":{sap:0.198,clean:0, cond:5, bubbly:10,creamy:90,iodine:1, ins:184},
+    "月桂果油":{sap:0.139,clean:20,cond:50,bubbly:60,creamy:40,iodine:30,ins:120},
+    "魚油":{sap:0.136,clean:0, cond:80,bubbly:15,creamy:20,iodine:80,ins:60},
+    "菩提脂":{sap:0.134,clean:0, cond:50,bubbly:25,creamy:50,iodine:40,ins:110}
+  };
+
+  const oilRowsEl = document.getElementById('oilRows');
+  const naohEl = document.getElementById('naoh');
+  const waterEl = document.getElementById('water');
+  const insEl = document.getElementById('ins');
+  const oilBreakdownEl = document.getElementById('oilBreakdown');
+  const percentAlertEl = document.getElementById('percentAlert');
+  const oilTotalInput = document.getElementById('oilTotal');
+  const superfatInput = document.getElementById('superfat');
+  const waterMultipleInput = document.getElementById('waterMultiple');
+  const ctx = document.getElementById('propChart');
+  let radarChart;
+
+  function createOilRow(name='橄欖油', pct=0){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="p-3">
+        <select class="oilSel w-full border-slate-300 rounded-lg">
+          ${Object.keys(OILS).map(o=>`<option value="${o}">${o}</option>`).join('')}
+        </select>
+      </td>
+      <td class="p-3 text-right">
+        <input type="number" class="oilPct w-20 text-right border-slate-300 rounded-lg" value="${pct}"/>
+      </td>
+      <td class="p-3 text-right"><span class="oilWt">0</span></td>
+      <td class="p-3 text-center">
+        <button type="button" class="delBtn border border-slate-300 rounded-lg px-2 py-1 text-xs">刪除</button>
+      </td>`;
+    oilRowsEl.appendChild(tr);
+    tr.querySelector('select').value = name;
+    tr.querySelector('.oilPct').addEventListener('input', recalc);
+    tr.querySelector('select').addEventListener('change', recalc);
+    tr.querySelector('.delBtn').addEventListener('click', ()=>{ tr.remove(); recalc(); });
+  }
+
+  function recalc(){
+    const oilTotal = parseFloat(oilTotalInput.value) || 0;
+    const superfat = parseFloat(superfatInput.value) || 0;
+    const waterMul = parseFloat(waterMultipleInput.value) || 0;
+    const rows = [...oilRowsEl.querySelectorAll('tr')];
+
+    let sumPct=0, naoh=0, clean=0, cond=0, bubbly=0, creamy=0, iodine=0, insVal=0;
+
+    rows.forEach(r => sumPct += parseFloat(r.querySelector('.oilPct').value) || 0);
+    percentAlertEl.textContent = Math.abs(sumPct-100) > 0.1
+      ? `⚠️ 總比例需為 100%，目前 ${sumPct.toFixed(1)}%`
+      : '✅ 百分比正確';
+
+    oilBreakdownEl.innerHTML = '';
+    rows.forEach(r=>{
+      const pct = parseFloat(r.querySelector('.oilPct').value) || 0;
+      const oil = r.querySelector('select').value;
+      const wt = oilTotal * (pct/100);
+      r.querySelector('.oilWt').textContent = wt.toFixed(1);
+
+      const o = OILS[oil];
+      if(!o) return;
+      naoh   += wt * o.sap;
+      clean  += (o.clean  || 0) * (pct/100);
+      cond   += (o.cond   || 0) * (pct/100);
+      bubbly += (o.bubbly || 0) * (pct/100);
+      creamy += (o.creamy || 0) * (pct/100);
+      iodine += (o.iodine || 0) * (pct/100);
+      insVal += (o.ins    || 0) * (pct/100);
+
+      const li = document.createElement('li');
+      li.textContent = `${oil}: ${wt.toFixed(1)} g（${pct.toFixed(1)}%）`;
+      oilBreakdownEl.appendChild(li);
+    });
+
+    naoh *= (1 - superfat/100);
+    const water = naoh * waterMul;
+
+    naohEl.textContent = naoh.toFixed(2);
+    waterEl.textContent = water.toFixed(2);
+    insEl.textContent = insVal.toFixed(1);
+
+    updateChart({clean, cond, bubbly, creamy, iodine});
+  }
+
+  function updateChart({clean, cond, bubbly, creamy, iodine}){
+    const data = {
+      labels: ['清潔力','滋潤度','起泡力','乳霜泡沫','碘值'],
+      datasets: [{
+        label: '肥皂特性',
+        data: [clean, cond, bubbly, creamy, iodine],
+        fill: true,
+        backgroundColor:'rgba(34,197,94,0.2)',
+        borderColor:'#16a34a',
+        pointBackgroundColor:'#16a34a'
+      }]
+    };
+    if (radarChart) radarChart.destroy();
+    radarChart = new Chart(ctx, { type:'radar', data, options:{ scales:{ r:{ beginAtZero:true, max:100 }}}});
+  }
+
+  // 事件綁定
+  document.getElementById('addOilRow').addEventListener('click', ()=>{ createOilRow(); recalc(); });
+  document.getElementById('resetToExample').addEventListener('click', ()=>{
+    oilRowsEl.innerHTML = '';
+    createOilRow('橄欖油',40);
+    createOilRow('椰子油',25);
+    createOilRow('棕櫚油',25);
+    createOilRow('蓖麻油',10);
+    recalc();
+  });
+  oilTotalInput.addEventListener('input', recalc);
+  superfatInput.addEventListener('input', recalc);
+  waterMultipleInput.addEventListener('input', recalc);
+
+  // 預設載入
+  createOilRow('橄欖油',40);
+  createOilRow('椰子油',25);
+  createOilRow('棕櫚油',25);
+  createOilRow('蓖麻油',10);
+  recalc();
+});
+</script>
+</body>
+</html>

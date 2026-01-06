@@ -1,0 +1,9 @@
+{
+  "name": "栒沐日皂｜肥皂製作計算機",
+  "short_name": "栒沐日皂",
+  "start_url": "soap-calculator.html",
+  "display": "standalone",
+  "background_color": "#f5efe6",
+  "theme_color": "#6b8f71",
+  "icons": []
+}
